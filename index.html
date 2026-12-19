@@ -175,9 +175,10 @@ function openShot(id){
       <h3>${esc(x.code)} · ${esc(x.scene)}</h3><button class="btn" id="close">ປິດ ✕</button>
     </div>
     <div style="margin-top:6px">${chip(x.status)} <span class="sc">${esc(x.source||'')}</span></div>
-    <div class="video">${x.drive_file_id ? `<iframe src="https://drive.google.com/file/d/${x.drive_file_id}/preview" allow="autoplay"></iframe>` : 'ຍັງບໍ່ມີຄລິບ'}</div>
+    <div class="video" id="vbox">${x.storage_path ? 'ກຳລັງໂຫຼດ…' : x.drive_file_id ? `<iframe src="https://drive.google.com/file/d/${x.drive_file_id}/preview" allow="autoplay"></iframe>` : 'ຍັງບໍ່ມີຄລິບ'}</div>
+    ${x.drive_file_id?`<div class="sc" style="text-align:center"><a href="https://drive.google.com/file/d/${x.drive_file_id}/view" target="_blank" style="color:var(--gold)">ເປີດໃນ Drive ↗</a></div>`:''}
     ${lines.map(l => `<div class="ln"><div class="sp">${esc(l.code)} · ${esc(l.speaker)}</div><div>${esc(l.text)}</div>
-      ${l.drive_file_id?`<iframe src="https://drive.google.com/file/d/${l.drive_file_id}/preview"></iframe>`:''}</div>`).join('')}
+      ${l.storage_path?`<audio controls preload="none" data-path="${esc(l.storage_path)}" style="width:100%;margin-top:6px"></audio>`:''}</div>`).join('')}
     <div class="row">
       <button class="btn ok" data-s="approved">✅ ອະນຸມັດ</button>
       <button class="btn bad" data-s="redo">🔁 ສ້າງໃໝ່</button>
@@ -190,9 +191,21 @@ function openShot(id){
     <div class="sc">ຕົວລະຄອນ: ${esc(x.characters||'—')} · ຮູບອ້າງອີງ: ${esc(x.ref_image||'—')} · ອາລົມ: ${esc(x.mood||'—')}</div>`;
   $('#drawer').classList.add('open');
   $('#close').onclick = closeShot;
+  loadMedia(x, lines);
   $('#copy').onclick = () => navigator.clipboard.writeText(x.prompt||'').then(()=>$('#copy').textContent='ສຳເນົາແລ້ວ ✓');
   $('#sheet').querySelectorAll('[data-s]').forEach(b => b.onclick = () => save(x, { status: b.dataset.s }));
   $('#saveNote').onclick = () => save(x, { note: $('#note').value });
+}
+// Files live in the private `media` bucket; signed URLs are valid for 1 hour and only for the owner.
+async function loadMedia(x, lines){
+  const paths = [x.storage_path, ...lines.map(l => l.storage_path)].filter(Boolean);
+  if (!paths.length) return;
+  const { data, error } = await sb.storage.from('media').createSignedUrls(paths, 3600);
+  if (error) { if (x.storage_path) $('#vbox').textContent = 'ໂຫຼດບໍ່ໄດ້: ' + error.message; return; }
+  const url = Object.fromEntries(data.filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]));
+  if (x.storage_path && url[x.storage_path] && $('#vbox'))
+    $('#vbox').innerHTML = `<video src="${url[x.storage_path]}" controls playsinline preload="metadata" style="width:100%;height:100%;background:#000"></video>`;
+  document.querySelectorAll('#sheet audio[data-path]').forEach(a => { if (url[a.dataset.path]) a.src = url[a.dataset.path]; });
 }
 async function save(x, patch){
   $('#smsg').textContent = 'ກຳລັງບັນທຶກ…';
